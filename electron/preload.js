@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('projectApi', {
 });
 
 contextBridge.exposeInMainWorld('logoApi', {
-  match: (categories) => ipcRenderer.invoke('logo:match', { categories }),
+  match: (categories, ai = true) => ipcRenderer.invoke('logo:match', { categories, ai }),
   resolve: (keys) => ipcRenderer.invoke('logo:resolve', { keys }),
 });
 

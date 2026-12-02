@@ -1,6 +1,7 @@
 // Sinh file SVG tự chứa: dữ liệu và cấu hình được nhúng vào, script vẽ biểu đồ và xử lý tương tác.
 import { NQS_LOGO_SVG, NQS_LOGO_RATIO } from './nqsLogo.js';
 import common from '../specs/common.json';
+import fontMetrics from './fontMetrics.json';
 import { isBlank, toNumber, pieValueCol } from './dataUtils.js';
 
 // Màu mặc định: mục đầu tiên dùng gradient tím (màu chính), các mục sau xoay vòng qua các gradient còn lại
@@ -173,6 +174,8 @@ export function prepareData(spec, rows, colors = {}, brand = {}, options = {}) {
     };
   }
 
+  if (spec.id === 'sankey') return prepareSankey(valid, colors);
+
   const items = [];
   const vcol = ['pie', 'bar', 'rankBar', 'divBar'].includes(spec.id) ? pieValueCol(spec) : { key: 'value' };
   for (const r of valid) {
@@ -194,9 +197,82 @@ export function prepareData(spec, rows, colors = {}, brand = {}, options = {}) {
   return { items, pct: !!vcol.pct };
 }
 
+// Dòng chảy: gộp các dòng trùng cặp, chia cột theo đường đi dài nhất, tô màu theo nhánh
+const SANKEY_GREY = '#B8B8B2';
+const SANKEY_PALETTE = ['#2B7BDE', '#EE6A3C', '#17B26A', '#F2A312', '#8B5CF6', '#06B6D4', '#EC4899', '#84CC16'];
+function prepareSankey(valid, colors) {
+  const names = [];
+  const merged = new Map();
+  valid.forEach((r) => {
+    if (isBlank(r.source) || isBlank(r.target)) return;
+    const s = String(r.source).trim();
+    const t = String(r.target).trim();
+    const v = toNumber(r.value);
+    if (s === t || Number.isNaN(v) || v <= 0) return;
+    const k = s + '\u0000' + t;
+    const est = !isBlank(r.estimate);
+    const cur = merged.get(k);
+    if (cur) { cur.v += v; cur.est = cur.est && est; } else merged.set(k, { s, t, v, est });
+    [s, t].forEach((n) => { if (!names.includes(n)) names.push(n); });
+  });
+  let links = [...merged.values()];
+  const layer = Object.fromEntries(names.map((n) => [n, 0]));
+  for (let it = 0; it <= names.length; it++) {
+    let ch = false;
+    links.forEach((l) => { if (layer[l.t] < layer[l.s] + 1) { layer[l.t] = layer[l.s] + 1; ch = true; } });
+    if (!ch) break;
+  }
+  // Vòng lặp: bỏ các dòng chảy ngược
+  links = links.filter((l) => layer[l.t] > layer[l.s]);
+  const used = names.filter((n) => links.some((l) => l.s === n || l.t === n));
+  // Bỏ các tầng trống để các cột sát nhau
+  const levels = [...new Set(used.map((n) => layer[n]))].sort((a, b) => a - b);
+  const depth = levels.length;
+  const nodes = used
+    .map((name, order) => ({ name, order, layer: levels.indexOf(layer[name]) }))
+    .sort((a, b) => a.layer - b.layer || a.order - b.order);
+  const byName = new Map(nodes.map((n) => [n.name, n]));
+  let pi = 0;
+  nodes.forEach((n) => {
+    const parents = [...new Set(links.filter((l) => l.t === n.name).map((l) => l.s))];
+    let base;
+    let head = false;
+    if (parents.length === 0) {
+      base = depth >= 3 ? SANKEY_GREY : SANKEY_PALETTE[pi++ % SANKEY_PALETTE.length];
+      head = base !== SANKEY_GREY;
+    } else if (parents.length >= 2) {
+      base = SANKEY_GREY;
+    } else {
+      const pn = byName.get(parents[0]);
+      if (pn.grey) { base = SANKEY_PALETTE[pi++ % SANKEY_PALETTE.length]; head = true; } else base = pn.base;
+    }
+    const p = resolveColor(colors, n.name, { start: base, end: base });
+    n.base = base;
+    n.grey = base === SANKEY_GREY && !(colors[n.name] && colors[n.name].start);
+    // Người dùng đổi màu một nút thì các nút con thừa hưởng màu đó
+    if (colors[n.name] && colors[n.name].start) { n.base = p.start; head = parents.length < 2; }
+    n.head = head;
+    const par = parents.length === 1 ? byName.get(parents[0]) : null;
+    n.branch = head ? n.name : (par && par.branch ? par.branch : null);
+    n.start = p.start; n.mid = p.mid; n.dir = p.dir; n.end = p.end;
+    const ins = links.filter((l) => l.t === n.name);
+    n.est = ins.length > 0 && ins.every((l) => l.est);
+  });
+  const idx = new Map(nodes.map((n, i) => [n.name, i]));
+  return {
+    sankey: {
+      nodes: nodes.map(({ name, layer: ly, start, mid, dir, end, head, est, branch }) => ({ name, layer: ly, start, mid, dir, end, head, est, branch })),
+      links: links.map((l) => ({ s: idx.get(l.s), t: idx.get(l.t), v: l.v, est: l.est })),
+    },
+  };
+}
+
 // Danh sách các đối tượng có thể đổi màu ở bước 5
 export function colorTargets(spec, rows) {
   if (spec.id === 'rangeDot') return [];
+  if (spec.id === 'sankey') {
+    return prepareData(spec, rows, {}).sankey.nodes.map((n) => ({ key: n.name, name: n.name, fallback: n.start, fallbackEnd: n.end }));
+  }
   const data = prepareData(spec, rows, {});
   if (['bar', 'rankBar', 'divBar', 'combo', 'stackedBar'].includes(spec.id) && data.series) {
     // Màu từng chuỗi, rồi màu riêng của từng cột (từng khúc) trong mỗi chuỗi dạng cột
@@ -306,7 +382,21 @@ export function buildPayload(spec, settings, options, rows, colors = {}, logos =
     data,
     logos: settings.useLogo ? logos : {},
   };
+  payload.metrics = metricsFor(payload);
   return payload;
+}
+
+// Bảng độ rộng ký tự thật của font (thường r / đậm b), chỉ gồm các ký tự có trong biểu đồ này để file SVG gọn
+function metricsFor(payload) {
+  const text = JSON.stringify({ ...payload, settings: { ...payload.settings, brandLogo: null }, logos: null }) + '0123456789 .,%+-−–()/:;';
+  const chars = [...new Set(text)];
+  const pick = (w) => {
+    const full = fontMetrics.weights[w] || {};
+    const o = {};
+    chars.forEach((c) => { if (full[c] !== undefined) o[c] = full[c]; });
+    return o;
+  };
+  return { r: pick(400), b: pick(700) };
 }
 
 // Giao diện sáng/tối, cho phép ghi đè màu nền biểu đồ bằng settings.bgColor
@@ -374,6 +464,18 @@ export function buildSvgDocument(spec, settings, options, rows, colors = {}, log
 function runtime(DATA) {
   var NS = 'http://www.w3.org/2000/svg';
   var FONT = "'Be Vietnam Pro', Arial, sans-serif";
+  // Đo chiều rộng chữ (đơn vị của biểu đồ) từ bảng độ rộng ký tự thật của font; thiếu bảng thì ước lượng 0,6 cỡ chữ mỗi ký tự
+  function tw(str, size, bold) {
+    var t = String(str);
+    var tab = DATA.metrics ? (bold ? DATA.metrics.b : DATA.metrics.r) : null;
+    if (!tab) return t.length * size * 0.6;
+    var sum = 0;
+    for (var i = 0; i < t.length; i++) {
+      var w = tab[t.charAt(i)];
+      sum += w === undefined ? 600 : w;
+    }
+    return sum * size / 1000;
+  }
   var TXT = DATA.settings.textColor || null;
   var LBLN = DATA.settings.lineLabelColor || TXT || DATA.theme.label;
   var INS = DATA.settings.insideColor || '#FFFFFF';
@@ -461,6 +563,14 @@ function runtime(DATA) {
       var isNum = /\d/.test(String(str)) && /^[\s\d.,%+\-−–()]+$/.test(String(str));
       a = Object.assign({}, a, { 'font-size': (a['data-inside'] || isNum) ? DS : LS });
     }
+    // Giữ chữ nằm trong khung biểu đồ: số ở mép (trục, đầu cột ngoài cùng, nhãn cuối đường) bị tràn thì dời vào
+    if (a && !a.transform && typeof a.x === 'number' && a['font-size']) {
+      var cw = tw(str, Number(a['font-size']), a['font-weight'] === 'bold' || Number(a['font-weight']) >= 600);
+      var anc = a['text-anchor'] || 'start';
+      var lo = 4 + (anc === 'middle' ? cw / 2 : (anc === 'end' ? cw : 0));
+      var hi = W - 4 - (anc === 'middle' ? cw / 2 : (anc === 'end' ? 0 : cw));
+      if (hi >= lo) a = Object.assign({}, a, { x: Math.min(hi, Math.max(lo, a.x)) });
+    }
     var t = el('text', Object.assign({ 'font-family': FONT, fill: TXT || T.label }, a), parent);
     t.textContent = str;
     return t;
@@ -503,9 +613,9 @@ function runtime(DATA) {
   // Cỡ chữ số nằm trong cột: giữ đúng cỡ "Số liệu" đã quy định; chỉ thu nhỏ nhẹ khi chữ rộng hơn cột,
   // và không nhỏ hơn 80% cỡ quy định (để trên điện thoại vẫn đọc được)
   function fitFs(txt, w) {
-    var len = String(txt).length;
-    if (len * DS * 0.6 <= w - 3) return DS;
-    return Math.max(Math.round(DS * 0.8), Math.floor((w - 3) / (len * 0.6)));
+    var need = tw(txt, DS, true);
+    if (need <= w - 3) return DS;
+    return Math.max(Math.round(DS * 0.8), Math.floor(DS * (w - 3) / need));
   }
 
   // Số tính ra (phần trăm, tỷ trọng, tăng/giảm): làm tròn theo d chữ số, bỏ số 0 thừa (20,0 -> 20)
@@ -544,7 +654,7 @@ function runtime(DATA) {
   function hLabelX0(labels) {
     var w = 40;
     labels.forEach(function (l) {
-      var lw = logoOf(l) ? 112 : String(l).length * LS * 0.6;
+      var lw = logoOf(l) ? 112 : tw(l, LS, false);
       if (lw > w) w = lw;
     });
     return Math.min(330, Math.round(PADL + w + 14));
@@ -565,10 +675,10 @@ function runtime(DATA) {
   function axisPad(d) {
     var longest = 0;
     ticksOf(d).forEach(function (t) {
-      var len = fmtFix(t, decOf(d.step)).length;
-      if (len > longest) longest = len;
+      var wd = tw(fmtFix(t, decOf(d.step)), DS, false);
+      if (wd > longest) longest = wd;
     });
-    return Math.max(80, Math.ceil(longest * DS * 0.6 + 20));
+    return Math.max(80, Math.ceil(longest + 20));
   }
 
   function niceStep(raw) {
@@ -631,6 +741,11 @@ function runtime(DATA) {
     if (DATA.type === 'barRace' || DATA.type === 'lineRank') return [];
     if (DATA.type === 'pie') return D.items.map(function (it) { return { name: it.label, color: paint(it) }; });
     if (DATA.type === 'bar' || DATA.type === 'rankBar' || DATA.type === 'divBar') return [];
+    if (DATA.type === 'sankey') {
+      var sk = D.sankey.nodes.filter(function (n) { return n.head; }).map(function (n) { return { name: n.name, color: paint(n), shape: 'rect' }; });
+      if (D.sankey.links.some(function (l) { return l.est; })) sk.push({ name: O.estLabel || 'Ước tính', color: hatchFill(T.axis, 1), shape: 'rect' });
+      return sk;
+    }
     if (DATA.type === 'rangeDot') {
       return [
         { name: O.bandLabel || 'Khoảng tứ phân vị', color: T.grid, shape: 'rect' },
@@ -693,7 +808,7 @@ function runtime(DATA) {
       y += 8 + Math.round(LS * 0.5);
       entries.forEach(function (en) {
         var sw = Math.max(14, Math.round(LS * 0.7)); // ô màu tăng theo cỡ chữ
-        var itemW = sw + 8 + String(en.name).length * fsz * 0.6 + 30;
+        var itemW = sw + 8 + tw(en.name, fsz, false) + 30;
         if (x > PADL && x + itemW > W - PAD) {
           x = PADL;
           y += lineH;
@@ -996,6 +1111,7 @@ function runtime(DATA) {
       var band = (x1 - x0) / n;
       var inner = band * 0.8;
       var bw = inner / Math.max(1, visible.length);
+      var CBg = []; // hộp các nhãn số đã đặt: nhãn nào đè lên nhãn khác thì nâng lên một bậc
 
       D.xs.forEach(function (cat, ci) {
         var gx = x0 + band * ci + (band - inner) / 2;
@@ -1014,7 +1130,19 @@ function runtime(DATA) {
             'data-tip': tipAll(ci, cat),
           }, true, v >= 0, g);
           if (O.showLabels !== false) {
-            label(fmt(v, dp), { x: bx + bw / 2, y: v >= 0 ? (O.labelInside ? py + lblH() : py - 6) : (O.labelInside ? py - 6 : py + lblH()), 'text-anchor': 'middle', 'font-size': O.labelInside ? fitFs(fmt(v, dp), bw) : 12, 'data-raw': O.labelInside ? 1 : undefined, fill: O.labelInside ? inkFor(colorAt(s, ci)) : (TXT || T.label), 'data-inside': O.labelInside ? 1 : undefined }, g);
+            var gy = v >= 0 ? (O.labelInside ? py + lblH() : py - 6) : (O.labelInside ? py - 6 : py + lblH());
+            if (!O.labelInside) {
+              var gtxt = fmt(v, dp);
+              var gb = boxOf(gtxt, bx + bw / 2, gy, DS);
+              var tries = 0;
+              while (overlapsAny(CBg, gb) && tries < 8) {
+                gy += v >= 0 ? -(DS + 3) : (DS + 3);
+                gb = boxOf(gtxt, bx + bw / 2, gy, DS);
+                tries++;
+              }
+              CBg.push(gb);
+            }
+            label(fmt(v, dp), { x: bx + bw / 2, y: gy, 'text-anchor': 'middle', 'font-size': O.labelInside ? fitFs(fmt(v, dp), bw) : 12, 'data-raw': O.labelInside ? 1 : undefined, fill: O.labelInside ? inkFor(colorAt(s, ci)) : (TXT || T.label), 'data-inside': O.labelInside ? 1 : undefined }, g);
           }
         });
         catLabel(cat, x0 + band * ci + band / 2, y1 + 10 + LS, band, { 'font-size': 13 }, g);
@@ -1038,8 +1166,7 @@ function runtime(DATA) {
     var y1 = bottomY - 34;
     // Nhãn trục X: nếu có nhãn rộng hơn khoảng cách giữa các mốc thì dựng đứng cả hàng, chừa thêm chỗ bên dưới
     var xFs = LS;
-    var xLongest = D.xs.reduce(function (m, c) { return Math.max(m, String(c).length); }, 0);
-    var xEst = xLongest * xFs * 0.62;
+    var xEst = D.xs.reduce(function (m, c) { return Math.max(m, tw(c, xFs, false)); }, 0);
     var rotateX = false;
     if (D.xs.length > 0) {
       var bandGuess = (W - 160) / D.xs.length;
@@ -1157,7 +1284,8 @@ function runtime(DATA) {
         var cx = x0 + band * (ci + 0.5);
         if (rotateX && !logoOf(cat)) {
           var ty = y1 + 10 + LS;
-          label(cat, { x: cx, y: ty, 'text-anchor': 'end', 'font-size': xFs, transform: 'rotate(-35 ' + cx + ' ' + ty + ')' }, g);
+          var rcx = Math.max(cx, tw(cat, xFs, false) * 0.82 + xFs * 0.6 + 6);
+          label(cat, { x: rcx, y: ty, 'text-anchor': 'end', 'font-size': xFs, transform: 'rotate(-35 ' + rcx + ' ' + ty + ')' }, g);
         } else {
           catLabel(cat, cx, y1 + 10 + LS, band, { 'font-size': xFs }, g);
         }
@@ -1388,6 +1516,211 @@ function runtime(DATA) {
     });
   }
 
+  // Ngắt dòng theo bảng độ rộng chữ (không cần đo trên màn hình)
+  function wrapTw(str, size, bold, maxW) {
+    var out = [];
+    var cur = '';
+    String(str).split(/\s+/).filter(Boolean).forEach(function (w) {
+      var test = cur ? cur + ' ' + w : w;
+      if (cur && tw(test, size, bold) > maxW) { out.push(cur); cur = w; } else cur = test;
+    });
+    out.push(cur);
+    return out;
+  }
+
+  // Nền sọc chéo cho số liệu ước tính
+  function hatchFill(color, op) {
+    var id = 'hat' + gradN++;
+    var p = el('pattern', { id: id, width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, DEFS);
+    el('line', { x1: 0, y1: 0, x2: 0, y2: 7, stroke: color, 'stroke-width': 3, 'stroke-opacity': op }, p);
+    return 'url(#' + id + ')';
+  }
+
+  // Dòng chảy (Sankey): nút xếp thành cột, dải nối dày tỷ lệ với giá trị
+  function drawSankey(g, top) {
+    var nodes = D.sankey.nodes;
+    var links = D.sankey.links;
+    if (!links.length) { noData(g); return; }
+    var NLc = String.fromCharCode(10);
+    var estN = O.estLabel || 'Ước tính';
+    var nL = 0;
+    nodes.forEach(function (n, i) { n.i = i; n.inV = 0; n.outV = 0; n.ins = []; n.outs = []; if (n.layer + 1 > nL) nL = n.layer + 1; });
+    links.forEach(function (l) { var a = nodes[l.s]; var b = nodes[l.t]; a.outV += l.v; b.inV += l.v; a.outs.push(l); b.ins.push(l); });
+    var total = 0;
+    nodes.forEach(function (n) { n.val0 = Math.max(n.inV, n.outV); if (!n.ins.length) total += n.val0; });
+    if (!(total > 0)) nodes.forEach(function (n) { if (n.val0 > total) total = n.val0; });
+    // Tắt một mục ở chú giải: chỉ giữ dòng chảy của các mục còn lại, các dòng đổ vào hub co lại theo tỷ lệ
+    var estOff = !!hidden[estN];
+    var order = nodes.slice().sort(function (a, b) { return b.layer - a.layer; });
+    order.forEach(function (n) {
+      n.off = !!((n.branch && hidden[n.branch]) || (n.est && estOff));
+      if (n.off) { n.r = 0; return; }
+      if (!n.outs.length) { n.r = 1; return; }
+      var tot = 0;
+      var eff = 0;
+      n.outs.forEach(function (l) { tot += l.v; l.eff = (l.est && estOff) ? 0 : l.v * nodes[l.t].r; eff += l.eff; });
+      n.r = eff / tot;
+      if (!(n.r > 0)) n.off = true;
+    });
+    links.forEach(function (l) { if (l.eff === undefined) l.eff = (l.est && estOff) ? 0 : l.v * nodes[l.t].r; });
+    var vl = links.filter(function (l) { return l.eff > 0 && !nodes[l.s].off && !nodes[l.t].off; });
+    if (!vl.length) { noData(g); return; }
+    nodes.forEach(function (n) { n.ins = []; n.outs = []; n.inV = 0; n.outV = 0; });
+    vl.forEach(function (l) { l.w = l.eff; var a = nodes[l.s]; var b = nodes[l.t]; a.outV += l.w; b.inV += l.w; a.outs.push(l); b.ins.push(l); });
+    var vn = nodes.filter(function (n) { return !n.off; });
+    vn.forEach(function (n) { n.val = Math.max(n.inV, n.outV); });
+    function fv(v) { return fmt(Math.round(v * 100) / 100); }
+    function pct(v) { return O.showPercent !== false ? ' (' + fmtR(v / total * 100, dp) + '%)' : ''; }
+
+    var titles = O.layerTitles ? String(O.layerTitles).split('|').map(function (s) { return s.trim(); }) : [];
+    var hasTitles = titles.some(function (s) { return !!s; });
+    var tFs = Math.max(11, LS - 3);
+    var nFs = LS;
+    var sFs = Math.max(11, LS - 2);
+    var lh = Math.round(LS * 1.3);
+    var nodeW = Math.max(10, Math.round(LS * 0.75));
+    var k;
+    var layers = [];
+    for (k = 0; k < nL; k++) layers.push([]);
+    vn.forEach(function (n) { layers[n.layer].push(n); });
+
+    // Nhãn của từng nút: tên (xuống dòng theo bề rộng cho phép) và dòng số liệu
+    var cap = Math.round(W * 0.22);
+    vn.forEach(function (n) {
+      n.lines = wrapTw(n.name, nFs, true, cap);
+      n.sub = fv(n.val) + unit + (O.showPercent !== false ? ' · ' + fmtR(n.val / total * 100, dp) + '%' : '');
+      n.lw = n.lines.reduce(function (m, s) { return Math.max(m, tw(s, nFs, true)); }, tw(n.sub, sFs, false));
+      n.lblH = n.lines.length * lh + Math.round(sFs * 1.3);
+    });
+
+    // y0..y1: khoảng đứng của các nút; aPos: vị trí x từng cột
+    var y0, y1, aPos, gap;
+    var leftW = 0;
+    var rightW = 0;
+    {
+      gap = 14;
+      y0 = top + (hasTitles ? tFs + 16 : 4);
+      y1 = bottomY - 6;
+      vn.forEach(function (n) {
+        if (n.layer === 0 && n.lw > leftW) leftW = n.lw;
+        if (n.layer === nL - 1 && n.lw > rightW) rightW = n.lw;
+      });
+      var xa = PADL + leftW + 10;
+      var xb = Math.max(xa + 120, W - PAD - rightW - 10 - nodeW);
+      aPos = function (kk) { return xa + kk * (xb - xa) / (nL - 1); };
+    }
+
+    var scale = Infinity;
+    var full = [];
+    for (k = 0; k < nL; k++) full.push({ n: 0, s: 0 });
+    vn.forEach(function (n) { full[n.layer].n++; full[n.layer].s += n.val; });
+    full.forEach(function (f) {
+      if (!f.n) return;
+      var sc = ((y1 - y0) - gap * (f.n - 1)) / f.s;
+      if (sc < scale) scale = sc;
+    });
+    if (!(scale > 0.0001)) scale = 0.0001;
+    vn.forEach(function (n) { n.h = Math.max(3, n.val * scale); });
+    layers.forEach(function (arr) {
+      var hs = gap * (arr.length - 1);
+      arr.forEach(function (n) { hs += n.h; });
+      var yy = y0 + Math.max(0, (y1 - y0) - hs) / 2;
+      arr.forEach(function (n) { n.y = yy; yy += n.h + gap; });
+    });
+    function cy(n) { return n.y + n.h / 2; }
+    function wavg(list, end) {
+      var sw = 0;
+      var s = 0;
+      list.forEach(function (l) { s += cy(nodes[l[end]]) * l.w; sw += l.w; });
+      return s / sw;
+    }
+    // Đặt các nút trong một tầng theo vị trí mong muốn, không đè nhau và nằm trong khung
+    function settle(arr) {
+      arr.sort(function (a, b) { return (a.want - b.want) || (a.i - b.i); });
+      var y = y0;
+      arr.forEach(function (n) { n.y = Math.max(n.want, y); y = n.y + n.h + gap; });
+      var lim = y1;
+      for (var q = arr.length - 1; q >= 0; q--) {
+        if (arr[q].y + arr[q].h > lim) arr[q].y = lim - arr[q].h;
+        lim = arr[q].y - gap;
+      }
+      if (arr.length && arr[0].y < y0) arr[0].y = y0;
+    }
+    for (var it = 0; it < 6; it++) {
+      for (k = 1; k < nL; k++) {
+        layers[k].forEach(function (n) { n.want = n.ins.length ? wavg(n.ins, 's') - n.h / 2 : n.y; });
+        settle(layers[k]);
+      }
+      for (k = nL - 2; k >= 0; k--) {
+        layers[k].forEach(function (n) { n.want = n.outs.length ? wavg(n.outs, 't') - n.h / 2 : n.y; });
+        settle(layers[k]);
+      }
+    }
+    vn.forEach(function (n) {
+      var o = n.y;
+      n.outs.sort(function (a, b) { return (cy(nodes[a.t]) - cy(nodes[b.t])) || (a.t - b.t); });
+      n.outs.forEach(function (l) { l.h = l.w * scale; l.sy = o; o += l.h; });
+      var p = n.y;
+      n.ins.sort(function (a, b) { return (cy(nodes[a.s]) - cy(nodes[b.s])) || (a.s - b.s); });
+      n.ins.forEach(function (l) { l.ty = p; p += l.w * scale; });
+    });
+
+    // P(a, c): đổi (vị trí theo tầng, vị trí chéo) sang toạ độ x y
+    function P(a, c) { return a + ' ' + c; }
+    if (hasTitles) {
+      for (k = 0; k < nL; k++) {
+        if (!titles[k]) continue;
+        label(titles[k].toUpperCase(), { x: aPos(k) + nodeW / 2, y: top + tFs + 2, 'text-anchor': 'middle', 'font-size': tFs, 'letter-spacing': 0.6, fill: T.axis, 'data-raw': 1 }, g);
+      }
+    }
+    var gl = el('g', {}, g);
+    vl.forEach(function (l) {
+      var a = nodes[l.s];
+      var b = nodes[l.t];
+      var as = aPos(a.layer) + nodeW;
+      var at = aPos(b.layer);
+      var am = (as + at) / 2;
+      var h = Math.max(1, l.h);
+      var d = 'M' + P(as, l.sy) + 'C' + P(am, l.sy) + ' ' + P(am, l.ty) + ' ' + P(at, l.ty) +
+        'L' + P(at, l.ty + h) + 'C' + P(am, l.ty + h) + ' ' + P(am, l.sy + h) + ' ' + P(as, l.sy + h) + 'Z';
+      var tip = a.name + ' → ' + b.name + NLc + fv(l.w) + unit + pct(l.w) + (l.est ? NLc + estN : '');
+      el('path', { d: d, fill: l.est ? hatchFill(b.start, 0.5) : b.start, 'fill-opacity': l.est ? 1 : 0.35, 'data-tip': tip }, gl);
+    });
+    vn.forEach(function (n) {
+      var tip = n.name + NLc + 'Tổng: ' + fv(n.val) + unit + pct(n.val);
+      if (n.ins.length && n.outs.length) tip += NLc + 'Vào: ' + fv(n.inV) + unit + NLc + 'Ra: ' + fv(n.outV) + unit;
+      var rx = aPos(n.layer);
+      var ry = n.y;
+      var rw = nodeW;
+      var rh = n.h;
+      if (n.est) el('rect', { x: rx, y: ry, width: rw, height: rh, fill: hatchFill(n.start, 1), stroke: n.start, 'stroke-width': 1.5, 'data-tip': tip }, g);
+      else el('rect', { x: rx, y: ry, width: rw, height: rh, rx: 2, fill: paint(n), 'data-tip': tip }, g);
+    });
+
+    // Nhãn: nhãn đè nhau thì đẩy ra
+    layers.forEach(function (arr, li) {
+      var lim0 = y0 - 2;
+      arr.forEach(function (n) {
+        n.ly = Math.max(lim0, cy(n) - n.lblH / 2);
+        lim0 = n.ly + n.lblH + 2;
+      });
+      var lim = bottomY - 2;
+      for (var q2 = arr.length - 1; q2 >= 0; q2--) {
+        if (arr[q2].ly + arr[q2].lblH > lim) arr[q2].ly = lim - arr[q2].lblH;
+        lim = arr[q2].ly - 2;
+      }
+      arr.forEach(function (n) {
+        var left = li === 0;
+        var ax = left ? aPos(li) - 8 : aPos(li) + nodeW + 8;
+        var halo = !left && li < nL - 1 ? { stroke: T.background, 'stroke-width': 3, 'paint-order': 'stroke' } : {};
+        n.lines.forEach(function (ln, qq) {
+          label(ln, Object.assign({ x: ax, y: n.ly + nFs * 0.95 + qq * lh, 'text-anchor': left ? 'end' : 'start', 'font-size': nFs, 'font-weight': 'bold', 'data-raw': 1 }, halo), g);
+        });
+        label(n.sub, Object.assign({ x: ax, y: n.ly + n.lines.length * lh + sFs * 0.95, 'text-anchor': left ? 'end' : 'start', 'font-size': sFs, fill: T.axis, 'data-raw': 1 }, halo), g);
+      });
+    });
+  }
+
   // Điểm đánh dấu theo kiểu: tròn, vuông, thoi, tam giác, ngôi sao
   function markerEl(shape, cx, cy, r, fill, stroke, parent, extra) {
     var base = Object.assign({ fill: fill, stroke: stroke, 'stroke-width': 1.5, 'pointer-events': 'none' }, extra || {});
@@ -1436,7 +1769,7 @@ function runtime(DATA) {
 
   // Hộp bao quanh một nhãn số, dùng để kiểm tra chồng lấn
   function boxOf(text, x, y, fs) {
-    const w = String(text).length * fs * 0.56;
+    const w = tw(text, fs, true);
     return { x0: x - w / 2 - 2, x1: x + w / 2 + 2, y0: y - fs - 2, y1: y + 3 };
   }
   function overlapsAny(list, b) {
@@ -1448,8 +1781,7 @@ function runtime(DATA) {
   function rotExtra(labels, availW) {
     var n = labels.length;
     if (!n) return 0;
-    var longest = labels.reduce(function (m, c) { return logoOf(c) ? m : Math.max(m, String(c).length); }, 0);
-    var est = longest * LS * 0.62;
+    var est = labels.reduce(function (m, c) { return logoOf(c) ? m : Math.max(m, tw(c, LS, false)); }, 0);
     if (est <= availW / n * 0.95) return 0;
     var need = 10 + LS + est * 0.574 + LS * 0.3;
     return Math.max(0, Math.ceil(need - 74));
@@ -1464,8 +1796,9 @@ function runtime(DATA) {
       return null;
     }
     const fs = (attrs && attrs['font-size']) || 13;
-    const est = String(str).length * LS * 0.62;
+    const est = tw(str, LS, false);
     if (est > band * 0.95) {
+      x = Math.max(x, est * 0.82 + LS * 0.6 + 6); // nhãn xoay nghiêng kéo dài sang trái: không để tràn mép
       return label(str, Object.assign({}, attrs, { x: x, y: y, 'text-anchor': 'end', transform: 'rotate(-35 ' + x + ' ' + y + ')' }), parent);
     }
     return label(str, Object.assign({}, attrs, { x: x, y: y, 'text-anchor': 'middle' }), parent);
@@ -1537,7 +1870,7 @@ function runtime(DATA) {
         var step = Math.max(1, Math.ceil((last - first + 1) / maxLabels));
         if (ends) {
           // Nhiều mốc: luôn có nhãn đầu và cuối (căn mép), phần giữa thưa ra và tránh đè lên hai đầu
-          var lblW = function (t) { return String(t).length * LS * 0.62; };
+          var lblW = function (t) { return tw(t, LS, false); };
           var yL = y1 + 10 + LS;
           label(xs[0], { x: x0, y: yL, 'text-anchor': 'start', 'font-size': 13, fill: TXT || T.axis }, g);
           label(xs[n - 1], { x: x1, y: yL, 'text-anchor': 'end', 'font-size': 13, fill: TXT || T.axis }, g);
@@ -1725,7 +2058,13 @@ function runtime(DATA) {
     });
 
     var x0 = 70;
-    var x1 = W - 190;
+    var endW = 0;
+    ents.forEach(function (e) {
+      var lv = e.values[last];
+      var txt = e.name + '  ' + (mode === 'rank' ? '#' + m : fmt(lv, dp) + (D.pct ? '%' : ''));
+      endW = Math.max(endW, tw(txt, LS, true));
+    });
+    var x1 = Math.max(x0 + 160, W - PAD - 24 - Math.ceil(endW));
     var y0 = top + 46;
     var y1 = bottomY - 40;
     var vals = [];
@@ -1766,6 +2105,7 @@ function runtime(DATA) {
     }
 
     var plot = el('g', {}, g);
+    var endLabels = [];
     ents.forEach(function (e) {
       var pts = [];
       e.values.forEach(function (v, i2) {
@@ -1785,8 +2125,17 @@ function runtime(DATA) {
       var lp = pts[pts.length - 1];
       if (lp && O.showEndLabels !== false) {
         var endVal = mode === 'rank' ? ('#' + ranks[e.name][lp.i]) : fmt(e.values[lp.i], dp) + (D.pct ? '%' : '');
-        label(e.name + '  ' + endVal, { x: lp.x + 12, y: lp.y + 4, 'font-size': 12, 'font-weight': 600, fill: e.start, 'data-g': e.name, 'pointer-events': 'none' }, plot);
+        endLabels.push({ e: e, x: lp.x + 12, y: lp.y + 4, text: e.name + '  ' + endVal });
       }
+    });
+    // Nhãn cuối đường: giá trị gần nhau thì đẩy ra để không đè lên nhau
+    endLabels.sort(function (a, b) { return a.y - b.y; });
+    var gapL = Math.round(LS * 1.25);
+    for (var el2 = 1; el2 < endLabels.length; el2++) {
+      if (endLabels[el2].y - endLabels[el2 - 1].y < gapL) endLabels[el2].y = endLabels[el2 - 1].y + gapL;
+    }
+    endLabels.forEach(function (L2) {
+      label(L2.text, { x: L2.x, y: L2.y, 'font-size': 12, 'font-weight': 600, fill: L2.e.start, 'data-g': L2.e.name, 'pointer-events': 'none' }, plot);
     });
   }
 
@@ -1864,6 +2213,12 @@ function runtime(DATA) {
     var t = DATA.type;
     if (t === 'pie') return Math.round(W * 0.7) + 72;
     if (t === 'barRace' || t === 'lineRank') return Math.round(W * 0.75);
+    if (t === 'sankey') {
+      var cnt = {};
+      var mx = 1;
+      D.sankey.nodes.forEach(function (n) { cnt[n.layer] = (cnt[n.layer] || 0) + 1; if (cnt[n.layer] > mx) mx = cnt[n.layer]; });
+      return Math.max(Math.round(W * 0.5), mx * (Math.round(LS * 1.3) * 2 + 22) + 30);
+    }
     var horizontal = false;
     var rows = 0;
     var per = 0;
@@ -1912,6 +2267,7 @@ function runtime(DATA) {
     else if (DATA.type === 'stackedArea') drawStackedArea(root, top);
     else if (DATA.type === 'rankBar' || DATA.type === 'divBar') drawBar(root, top);
     else if (DATA.type === 'rangeDot') drawRangeDot(root, top);
+    else if (DATA.type === 'sankey') drawSankey(root, top);
     else drawLine(root, top);
     if (S.description) label(S.description, { x: PADL, y: H - 18 - BOTTOM_GAP, 'font-size': 12, fill: TXT || T.axis }, root);
     playIntro();

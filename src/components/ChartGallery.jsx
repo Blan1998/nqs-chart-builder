@@ -21,6 +21,7 @@ export default function ChartGallery({ charts, selectedId, onSelect, onCreate })
             key={c.id}
             className={c.id === selectedId ? 'gallery-card selected' : 'gallery-card'}
             onClick={() => onSelect(c.id)}
+            onDoubleClick={() => { onSelect(c.id); onCreate(); }}
           >
             <div className="thumb">
               <img src={srcs[c.id]} alt={c.label} />

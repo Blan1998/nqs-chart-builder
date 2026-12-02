@@ -7,6 +7,19 @@ import { DEFAULT_SETTINGS } from '../components/PresentationForm.jsx';
 const PREVIEW_GRADIENT = { start: '#3B1B70', end: '#A78BFA', gradient: true, dir: 'v' };
 
 const LONG = {
+  sankey: [
+    { source: 'Nộp tiền mặt', target: 'Quỹ chung', value: 14236 },
+    { source: 'Chuyển khoản', target: 'Quỹ chung', value: 3010 },
+    { source: 'Bất động sản', target: 'Quỹ chung', value: 815 },
+    { source: 'Quỹ chung', target: 'Trả nhà đầu tư', value: 11691 },
+    { source: 'Quỹ chung', target: 'Hoa hồng', value: 2466 },
+    { source: 'Quỹ chung', target: 'Đầu tư mới', value: 2103 },
+    { source: 'Quỹ chung', target: 'Vận hành', value: 1802 },
+    { source: 'Trả nhà đầu tư', target: 'Trả lãi', value: 8598 },
+    { source: 'Trả nhà đầu tư', target: 'Trả gốc', value: 3093, estimate: 'x' },
+    { source: 'Vận hành', target: 'Lương, văn phòng', value: 1154 },
+    { source: 'Vận hành', target: 'Chi phí khác', value: 648 },
+  ],
   rangeDot: [
     { category: 'FRT', low: 19, mid: 29, high: 45, current: 19.2 },
     { category: 'MWG', low: 17.5, mid: 19.5, high: 37, current: 9.6 },
@@ -100,7 +113,7 @@ function previewSvg(spec) {
 
   const colors = {};
   // Vùng chồng cần mỗi chuỗi một màu riêng, nếu không các vùng hòa vào nhau
-  if (spec.id !== 'stackedArea') colorTargets(target, rows).forEach((t) => { colors[t.key] = PREVIEW_GRADIENT; });
+  if (spec.id !== 'stackedArea' && spec.id !== 'sankey') colorTargets(target, rows).forEach((t) => { colors[t.key] = PREVIEW_GRADIENT; });
   return renderStaticSvg(target, settings, defaults, rows, colors);
 }
 

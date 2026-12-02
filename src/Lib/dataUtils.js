@@ -109,6 +109,33 @@ export function validateRows(spec, rows) {
     });
   }
 
+  // Dòng chảy: Từ khác Đến, giá trị dương, không có vòng lặp
+  if (spec.id === 'sankey') {
+    const names = [];
+    const edges = [];
+    const pairs = new Map();
+    rows.forEach((r, i) => {
+      if (isBlank(r.source) || isBlank(r.target)) return;
+      const s = String(r.source).trim();
+      const t = String(r.target).trim();
+      if (s === t) { add(i, 'target', 'Từ và Đến đang trùng nhau, dòng này sẽ bị bỏ qua.'); return; }
+      const v = toNumber(r.value);
+      if (!Number.isNaN(v) && v <= 0) add(i, 'value', 'Giá trị phải lớn hơn 0, dòng này sẽ bị bỏ qua.');
+      const k = s + '\u0000' + t;
+      if (pairs.has(k)) add(i, 'target', `Cặp "${s}" → "${t}" trùng dòng ${pairs.get(k) + 1}, hai dòng sẽ được cộng gộp.`);
+      else pairs.set(k, i);
+      [s, t].forEach((n) => { if (!names.includes(n)) names.push(n); });
+      edges.push([s, t]);
+    });
+    const layer = Object.fromEntries(names.map((n) => [n, 0]));
+    let changed = true;
+    for (let it = 0; it <= names.length && changed; it++) {
+      changed = false;
+      edges.forEach(([s, t]) => { if (layer[t] < layer[s] + 1) { layer[t] = layer[s] + 1; changed = true; } });
+    }
+    if (changed) add(-1, null, 'Dữ liệu có vòng lặp (dòng chảy quay lại nút đã đi qua), một số dòng sẽ không được vẽ.');
+  }
+
   // Pie: tổng phải lớn hơn 0
   if (spec.id === 'pie' && rows.some((r) => !isBlank(r[pieValueCol(spec).key]))) {
     const vk = pieValueCol(spec).key;

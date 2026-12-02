@@ -1,0 +1,158 @@
+[
+ {
+  "id": "vcb",
+  "name": "Vietcombank"
+ },
+ {
+  "id": "tcb",
+  "name": "Techcombank"
+ },
+ {
+  "id": "vpb",
+  "name": "VPBank"
+ },
+ {
+  "id": "vib",
+  "name": "VIB"
+ },
+ {
+  "id": "bidv",
+  "name": "BIDV"
+ },
+ {
+  "id": "ctg",
+  "name": "VietinBank"
+ },
+ {
+  "id": "mbb",
+  "name": "MB Bank"
+ },
+ {
+  "id": "acb",
+  "name": "ACB"
+ },
+ {
+  "id": "tpb",
+  "name": "TPBank"
+ },
+ {
+  "id": "stb",
+  "name": "Sacombank"
+ },
+ {
+  "id": "hsbc",
+  "name": "HSBC Vietnam"
+ },
+ {
+  "id": "sc",
+  "name": "Standard Chartered"
+ },
+ {
+  "id": "agribank",
+  "name": "Agribank"
+ },
+ {
+  "id": "shb",
+  "name": "SHB"
+ },
+ {
+  "id": "hdb",
+  "name": "HDBank"
+ },
+ {
+  "id": "ocb",
+  "name": "OCB"
+ },
+ {
+  "id": "seab",
+  "name": "SeABank"
+ },
+ {
+  "id": "msb",
+  "name": "MSB"
+ },
+ {
+  "id": "eib",
+  "name": "Eximbank"
+ },
+ {
+  "id": "lpb",
+  "name": "LPBank"
+ },
+ {
+  "id": "nab",
+  "name": "Nam A Bank"
+ },
+ {
+  "id": "scb",
+  "name": "SCB"
+ },
+ {
+  "id": "shinhan",
+  "name": "Shinhan Bank"
+ },
+ {
+  "id": "uob",
+  "name": "UOB"
+ },
+ {
+  "id": "woori",
+  "name": "Woori Bank"
+ },
+ {
+  "id": "pbvn",
+  "name": "Public Bank"
+ },
+ {
+  "id": "cimb",
+  "name": "CIMB"
+ },
+ {
+  "id": "ivb",
+  "name": "Indovina Bank"
+ },
+ {
+  "id": "klb",
+  "name": "KienlongBank"
+ },
+ {
+  "id": "abb",
+  "name": "ABBANK"
+ },
+ {
+  "id": "bab",
+  "name": "Bac A Bank"
+ },
+ {
+  "id": "pvcb",
+  "name": "PVcomBank"
+ },
+ {
+  "id": "vbb",
+  "name": "VietBank"
+ },
+ {
+  "id": "vab",
+  "name": "VietABank"
+ },
+ {
+  "id": "ncb",
+  "name": "NCB"
+ },
+ {
+  "id": "bvb",
+  "name": "BVBank"
+ },
+ {
+  "id": "bvbh",
+  "name": "BaoViet Bank"
+ },
+ {
+  "id": "vikki",
+  "name": "Vikki Bank"
+ },
+ {
+  "id": "cake",
+  "name": "Cake"
+ }
+]

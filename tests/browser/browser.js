@@ -69,6 +69,7 @@ export function readTexts(page) {
         y1: mid + half,
         size,
         bold: t.getAttribute('font-weight') === 'bold',
+        rotated: !!t.getAttribute('transform'),
       });
     });
     return out;

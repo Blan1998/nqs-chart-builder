@@ -250,6 +250,7 @@ async function geminiJson(key, system, user) {
       res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
         headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(20000), // không để cuộc gọi AI treo vô hạn
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: 'user', parts: [{ text: user }] }],
@@ -458,6 +459,20 @@ async function listLogos() {
   } catch (e) {
     // thư mục không còn tồn tại: coi như trống
   }
+  // Bảng ngân hàng (mã ngắn ↔ tên): cho phép khớp "VCB" với Vietcombank.png, "Nam A Bank" với NamABank.png...
+  // File có sẵn luôn được ưu tiên, bảng này chỉ thêm khóa phụ.
+  try {
+    const banks = JSON.parse(await fs.readFile(path.join(folder, 'banks.json'), 'utf8'));
+    for (const b of banks) {
+      const idKey = normKey(b.id);
+      const nameKeys = [normKey(b.name), normKey(String(b.name).replace(/\s+(Bank|Vietnam)$/i, ''))];
+      const file = files.get(idKey) || nameKeys.map((k) => files.get(k)).find(Boolean);
+      if (!file) continue;
+      [idKey, ...nameKeys].forEach((k) => { if (k && !files.has(k)) files.set(k, file); });
+    }
+  } catch (e) {
+    // không có banks.json: chỉ khớp theo tên file
+  }
   return { folder, files };
 }
 
@@ -466,7 +481,7 @@ const LOGO_SYSTEM =
   '(ví dụ "Mirae Asset Securities" với khóa "miraeasset"). Nếu không chắc, để null. ' +
   'Trả JSON đúng dạng: {"mapping": {"<tên danh mục>": "<khóa logo>" hoặc null}}. Không viết gì ngoài JSON.';
 
-ipcMain.handle('logo:match', async (event, { categories }) => {
+ipcMain.handle('logo:match', async (event, { categories, ai = true }) => {
   const { folder, files } = await listLogos();
   if (!folder) return { ok: false, error: 'Không tìm thấy thư mục logo trong ứng dụng.' };
   const aliases = {};
@@ -476,7 +491,7 @@ ipcMain.handle('logo:match', async (event, { categories }) => {
     if (files.has(k)) aliases[c] = k;
     else unmatched.push(c);
   });
-  if (unmatched.length && files.size) {
+  if (ai && unmatched.length && files.size) {
     const key = await readApiKey();
     if (key) {
       const res = await geminiJson(

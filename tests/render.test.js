@@ -246,3 +246,28 @@ describe('Khoảng trắng dưới đáy', () => {
     expect(800 - Number(d.getAttribute('y'))).toBeGreaterThanOrEqual(40);
   });
 });
+
+describe('Dòng chảy (Sankey)', () => {
+  it('vẽ đủ nút, dải nối và nhãn có tỷ trọng', () => {
+    const svg = draw('sankey');
+    expect(count(svg, 'path[data-tip]')).toBe(6);
+    expect(count(svg, 'rect[data-tip]')).toBe(7);
+    const t = texts(svg).join(' ');
+    expect(t).toContain('Hub');
+    expect(t).toContain('100%');
+    expect(t).toContain('60%');
+  });
+
+  it('dòng ước tính tô sọc và có chú giải Ước tính', () => {
+    const svg = draw('sankey');
+    expect(count(svg, 'pattern')).toBeGreaterThan(1);
+    expect(texts(svg)).toContain('Ước tính');
+  });
+
+  it('dữ liệu rỗng hoặc có vòng lặp không làm hỏng', () => {
+    const b = buildSample('sankey', { rows: [] });
+    expect(texts(draw(b)).join(' ')).toMatch(/Không có dữ liệu/);
+    const c = buildSample('sankey', { rows: [{ source: 'A', target: 'B', value: '5' }, { source: 'B', target: 'A', value: '5' }] });
+    expect(draw(c)).not.toContain('Lỗi vẽ biểu đồ');
+  });
+});

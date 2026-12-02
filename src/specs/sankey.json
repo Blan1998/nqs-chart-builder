@@ -1,0 +1,167 @@
+{
+  "id": "sankey",
+  "label": "Dòng chảy (Sankey)",
+  "group": "Cơ cấu",
+  "columns": [
+    {
+      "key": "source",
+      "label": "Từ (nguồn)",
+      "type": "text",
+      "required": true,
+      "description": "Nút bắt đầu của dòng chảy, ví dụ nguồn tiền vào",
+      "example": "Nộp tiền mặt"
+    },
+    {
+      "key": "target",
+      "label": "Đến",
+      "type": "text",
+      "required": true,
+      "description": "Nút nhận dòng chảy. Một tên có thể vừa là nơi nhận vừa là nơi bắt đầu của dòng khác, các cột sẽ tự xếp theo thứ tự",
+      "example": "Egame"
+    },
+    {
+      "key": "value",
+      "label": "Giá trị",
+      "type": "number",
+      "required": true,
+      "min": 0,
+      "description": "Độ lớn của dòng chảy, quyết định độ dày dải nối",
+      "example": "14236"
+    },
+    {
+      "key": "estimate",
+      "label": "Ước tính (x)",
+      "type": "text",
+      "required": false,
+      "description": "Ghi x nếu số liệu của dòng này là ước tính, dải nối sẽ tô sọc chéo",
+      "example": "x"
+    }
+  ],
+  "options": [
+    {
+      "key": "layerTitles",
+      "label": "Tên các cột (cách nhau bằng dấu |)",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "key": "showPercent",
+      "label": "Hiện tỷ trọng trên tổng",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "showLegend",
+      "label": "Hiển thị chú giải",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "estLabel",
+      "label": "Tên mục ước tính (chú giải)",
+      "type": "text",
+      "default": "Ước tính"
+    },
+    {
+      "key": "valueUnit",
+      "label": "Đơn vị",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "key": "decimalPlaces",
+      "label": "Làm tròn phần trăm (số chữ số thập phân)",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "validation": [
+    "Từ và Đến không được trùng nhau",
+    "Giá trị phải lớn hơn 0",
+    "Không có vòng lặp (A đến B rồi B quay lại A)"
+  ],
+  "interactions": [
+    "tooltip",
+    "legendToggle"
+  ],
+  "excelSheets": {
+    "data": "Dữ liệu",
+    "guide": "Hướng dẫn"
+  },
+  "sample": [
+    [
+      "Nộp tiền mặt",
+      "Egame",
+      14236,
+      ""
+    ],
+    [
+      "Chuyển khoản",
+      "Egame",
+      3010,
+      ""
+    ],
+    [
+      "Trả bằng bất động sản",
+      "Egame",
+      815,
+      ""
+    ],
+    [
+      "Egame",
+      "Quay lại nhà đầu tư",
+      11691,
+      ""
+    ],
+    [
+      "Egame",
+      "Hoa hồng môi giới",
+      2466,
+      ""
+    ],
+    [
+      "Egame",
+      "Đầu tư hệ sinh thái Egroup",
+      2103,
+      ""
+    ],
+    [
+      "Egame",
+      "Vận hành & chi khác",
+      1802,
+      ""
+    ],
+    [
+      "Quay lại nhà đầu tư",
+      "Trả lợi nhuận (lãi)",
+      8598,
+      ""
+    ],
+    [
+      "Quay lại nhà đầu tư",
+      "Trả gốc (ước tính*)",
+      3093,
+      "x"
+    ],
+    [
+      "Vận hành & chi khác",
+      "Văn phòng, lương, thưởng, thuế",
+      1154,
+      ""
+    ],
+    [
+      "Vận hành & chi khác",
+      "Công ty ngoài HST, nhà cung cấp",
+      341,
+      ""
+    ],
+    [
+      "Vận hành & chi khác",
+      "Các chi phí khác",
+      307,
+      ""
+    ]
+  ]
+}

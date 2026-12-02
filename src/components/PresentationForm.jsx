@@ -46,7 +46,7 @@ export default function PresentationForm({ spec, settings, onChange }) {
   const availableInteractions = INTERACTION_LABELS.filter((i) =>
     spec.interactions.includes(i.key)
   );
-  const hasAxes = spec.id !== 'pie';
+  const hasAxes = spec.id !== 'pie' && spec.id !== 'sankey';
 
   return (
     <div>

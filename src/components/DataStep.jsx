@@ -28,6 +28,13 @@ export default function DataStep({ spec, rows, onRowsChange, series, onSeriesCha
     onRowsChange([...rows, {}]);
   }
 
+  async function fillSample() {
+    if (rows.some((r) => Object.values(r).some((v) => String(v ?? '').trim())) && !(await askConfirm('Điền dữ liệu mẫu sẽ thay thế dữ liệu hiện tại. Tiếp tục?'))) return;
+    const keys = spec.columns.map((c) => c.key);
+    onRowsChange(spec.sample.map((r) => Object.fromEntries(keys.map((k, i) => [k, String(r[i] ?? '')]))));
+    setMessage('Đã điền dữ liệu mẫu, bạn sửa trực tiếp trong bảng.');
+  }
+
   function removeRow(i) {
     onRowsChange(rows.filter((_, idx) => idx !== i));
   }
@@ -67,18 +74,27 @@ export default function DataStep({ spec, rows, onRowsChange, series, onSeriesCha
     setBusy(true);
     setMessage('Đang tìm logo cho các danh mục...');
     try {
-      const res = await window.logoApi.match(cats);
+      // Bước 1: khớp tên chính xác (tức thì), bật logo ngay để không phải chờ AI
+      const res = await window.logoApi.match(cats, false);
       if (!res.ok) {
         setMessage(res.error);
         return;
       }
-      onSettingsChange({
-        ...settings,
-        useLogo: true,
-        logoAliases: { ...(settings.logoAliases || {}), ...res.aliases },
-      });
-      const found = Object.keys(res.aliases).length;
-      const miss = res.missing.length ? ` Chưa có logo: ${res.missing.join(', ')} (sẽ hiện bằng chữ).` : '';
+      let aliases = { ...(settings.logoAliases || {}), ...res.aliases };
+      onSettingsChange({ ...settings, useLogo: true, logoAliases: aliases });
+      let missing = res.missing;
+      // Bước 2: nhờ AI ghép các tên chưa khớp (có thể mất vài giây, quá 20 giây thì bỏ qua)
+      if (missing.length) {
+        setMessage(`Đã gán logo cho ${Object.keys(res.aliases).length}/${cats.length} danh mục. Đang nhờ AI ghép ${missing.length} tên còn lại...`);
+        const ai = await window.logoApi.match(missing, true);
+        if (ai.ok) {
+          aliases = { ...aliases, ...ai.aliases };
+          onSettingsChange({ ...settings, useLogo: true, logoAliases: aliases });
+          missing = ai.missing;
+        }
+      }
+      const found = cats.length - missing.length;
+      const miss = missing.length ? ` Chưa có logo: ${missing.join(', ')} (sẽ hiện bằng chữ).` : '';
       setMessage(`Đã gán logo cho ${found}/${cats.length} danh mục.${miss}`);
     } catch (e) {
       setMessage(`Lỗi tìm logo: ${e.message}`);
@@ -326,6 +342,7 @@ export default function DataStep({ spec, rows, onRowsChange, series, onSeriesCha
           <span>Dùng Logo</span>
         </label>
         <button onClick={addRow}>+ Thêm dòng</button>
+        {spec.sample && <button onClick={fillSample}>Điền dữ liệu mẫu</button>}
         <button onClick={clearAll}>Xóa hết</button>
         <button onClick={stripSeparators} disabled={busy || rows.length === 0}>Bỏ dấu . và ,</button>
         <button onClick={wide || ['pie', 'bar', 'rankBar'].includes(spec.id) ? importAuto : importExcel} disabled={busy}>Nhập từ file Excel</button>

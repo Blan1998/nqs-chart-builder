@@ -31,6 +31,7 @@ export const SAMPLES = {
   combo: { series: [{ name: 'Doanh thu', kind: 'bar' }, { name: 'Lợi nhuận', kind: 'line' }], table: [['Q1', 1300, 40], ['Q2', 1573, 62], ['Q3', 1302, 44]] },
   stackedBar: { series: [{ name: 'A', kind: 'bar' }, { name: 'B', kind: 'bar' }, { name: 'C', kind: 'bar' }], table: [['2019', 49, 5, 7], ['2020', 64, 6, 4]] },
   stackedArea: { series: [{ name: 'A' }, { name: 'B' }, { name: 'C' }], table: [['Q1', 33, 21, 7], ['Q2', 34, 20, 6], ['Q3', 31, 23, 9]] },
+  sankey: { table: [['A', 'Hub', 60, ''], ['B', 'Hub', 40, ''], ['Hub', 'X', 70, ''], ['Hub', 'Y', 30, 'x'], ['X', 'X1', 50, ''], ['X', 'X2', 20, '']] },
   rangeDot: { table: [['FRT', 19, 29, 45, 19.2], ['MWG', 17.5, 19.5, 37, 9.6], ['HTM', null, null, null, 12]] },
 };
 
@@ -42,7 +43,15 @@ export function buildRange() {
   return { spec: base, rows, settings: { ...DEFAULT_SETTINGS, height: 1000 }, options: defaultOptions('rangeDot'), colors: {} };
 }
 
+export function buildSankey(extra = {}) {
+  const base = CHART_SPECS.sankey;
+  const keys = base.columns.map((c) => c.key);
+  const rows = SAMPLES.sankey.table.map((r) => Object.fromEntries(keys.map((k, i) => [k, r[i] === null ? '' : String(r[i])])));
+  return { spec: base, rows, settings: { ...DEFAULT_SETTINGS, height: 1000 }, options: defaultOptions('sankey'), colors: {}, ...extra };
+}
+
 export function buildSample(id, extra = {}) {
+  if (id === 'sankey') return buildSankey(extra);
   if (id === 'rangeDot') return { ...buildRange(), ...extra };
   return build(id, { ...SAMPLES[id], ...extra });
 }
