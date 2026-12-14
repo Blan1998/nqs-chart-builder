@@ -72,6 +72,26 @@ export default function SvgStep({ spec, settings, options, rows, errors, colors,
     () => (valid ? buildSvgDocument(spec, { ...settings, height: finalHeight }, options, rows, colors, logos, brand) : ''),
     [valid, spec, settings, options, rows, colors, logos, brand, finalHeight]
   );
+  // Bản xem trước có thêm chế độ kéo chữ chèn thêm; bản xuất file không có
+  const annos = settings.annotations || [];
+  const previewSvg = useMemo(
+    () => (valid && annos.length ? buildSvgDocument(spec, { ...settings, height: finalHeight, editAnno: true }, options, rows, colors, logos, brand) : svg),
+    [valid, annos.length, svg, spec, settings, options, rows, colors, logos, brand, finalHeight]
+  );
+
+  // Nhận vị trí mới khi người dùng kéo chữ trong khung xem trước
+  useEffect(() => {
+    function onMsg(e) {
+      const d = e.data;
+      if (!d || d.type !== 'nqs-anno-move') return;
+      onSettingsChange({
+        ...settings,
+        annotations: (settings.annotations || []).map((a) => (a.id === d.id ? { ...a, x: d.x, y: d.y } : a)),
+      });
+    }
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [settings, onSettingsChange]);
 
   if (!valid) {
     return <p>Cần nhập dữ liệu ở bước 4 trước khi tạo SVG.</p>;
@@ -90,7 +110,7 @@ export default function SvgStep({ spec, settings, options, rows, errors, colors,
   const url = nqsUrl(date, slug);
   const embed = embedCode(url, settings.width, finalHeight);
   // Không cuộn trong khung xem trước: svg dạng block để không sinh khoảng trống dưới đáy
-  const previewDoc = `<!doctype html><html><head><style>html,body{margin:0;overflow:hidden;background:#fff}svg{display:block}</style></head><body>${svg}</body></html>`;
+  const previewDoc = `<!doctype html><html><head><style>html,body{margin:0;overflow:hidden;background:#fff}svg{display:block}</style></head><body>${previewSvg}</body></html>`;
 
   function setColorFor(key, next) {
     onColorsChange({ ...colors, [key]: next });
@@ -148,8 +168,15 @@ export default function SvgStep({ spec, settings, options, rows, errors, colors,
             style={{ aspectRatio: `${settings.width} / ${finalHeight}` }}
           />
         </div>
-        <p className="hint">Rê chuột để xem tooltip, bấm chú giải để bật/tắt chuỗi.</p>
+        <p className="hint">Rê chuột để xem tooltip, bấm chú giải để bật/tắt chuỗi.{annos.length ? ' Kéo chữ chèn thêm để đổi vị trí.' : ''}</p>
       </div>
+
+      <AnnotationBox
+        list={annos}
+        fallbackColor={settings.textColor || (settings.theme === 'dark' ? '#E2E8F0' : '#334155')}
+        dataSize={settings.dataSize || 18}
+        onChange={(next) => onSettingsChange({ ...settings, annotations: next })}
+      />
 
       <div className="box">
         <h3 className="section-title">Màu sắc danh mục / chuỗi</h3>
@@ -313,6 +340,63 @@ export default function SvgStep({ spec, settings, options, rows, errors, colors,
       <h3 className="section-title">Mã nhúng</h3>
       <textarea readOnly value={embed} rows={2} className="embed-box" />
       {message && <p className="status-inline">{message}</p>}
+    </div>
+  );
+}
+
+// Chữ chèn thêm vào biểu đồ (ví dụ "Vượt" trên một cột): nhập chữ, chọn cỡ/màu/đậm, kéo trong khung xem trước để đặt chỗ
+function AnnotationBox({ list, fallbackColor, dataSize, onChange }) {
+  const update = (id, patch) => onChange(list.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  function add() {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    // Chữ mới đặt so le để không chồng lên chữ trước
+    const k = list.length % 5;
+    onChange([...list, { id, text: '', x: 0.5, y: 0.3 + k * 0.08, size: dataSize, color: null, bold: true }]);
+  }
+  return (
+    <div className="box anno-box">
+      <h3 className="section-title">Chữ chèn thêm</h3>
+      {list.length === 0 && (
+        <p className="hint">Thêm chữ tự do lên biểu đồ, ví dụ "Vượt" trên cột năm 2026. Sau khi gõ, kéo chữ trong khung xem trước để đặt đúng chỗ.</p>
+      )}
+      {list.map((a, i) => (
+        <div className="anno-row" key={a.id}>
+          <span className="anno-num">{i + 1}</span>
+          <textarea
+            className="anno-text"
+            rows={Math.min(4, Math.max(1, String(a.text || '').split('\n').length))}
+            value={a.text}
+            placeholder="Nhập chữ (Enter để xuống dòng)"
+            autoFocus={!a.text}
+            onChange={(e) => update(a.id, { text: e.target.value })}
+          />
+          <label className="anno-field" title="Cỡ chữ">
+            <span>Cỡ</span>
+            <input type="number" min={8} max={72} value={a.size ?? dataSize}
+              onChange={(e) => update(a.id, { size: Math.min(72, Math.max(8, Number(e.target.value) || dataSize)) })} />
+          </label>
+          <input type="color" className="swatch-input" title="Màu chữ" value={a.color || fallbackColor}
+            onChange={(e) => update(a.id, { color: e.target.value })} />
+          <label className="check-field anno-bold" title="Chữ đậm">
+            <input type="checkbox" checked={a.bold !== false} onChange={(e) => update(a.id, { bold: e.target.checked })} />
+            <span>Đậm</span>
+          </label>
+          <label className="anno-field" title="Vị trí ngang (% bề rộng)">
+            <span>Ngang</span>
+            <input type="number" min={0} max={100} step={0.5} value={Math.round(a.x * 1000) / 10}
+              onChange={(e) => update(a.id, { x: Math.min(1, Math.max(0, (Number(e.target.value) || 0) / 100)) })} />
+          </label>
+          <label className="anno-field" title="Vị trí dọc (% chiều cao)">
+            <span>Dọc</span>
+            <input type="number" min={0} max={100} step={0.5} value={Math.round(a.y * 1000) / 10}
+              onChange={(e) => update(a.id, { y: Math.min(1, Math.max(0, (Number(e.target.value) || 0) / 100)) })} />
+          </label>
+          <button type="button" className="reset-mini" title="Xóa chữ này" onClick={() => onChange(list.filter((x) => x.id !== a.id))}>Xóa</button>
+        </div>
+      ))}
+      <div className="box-actions">
+        <button type="button" onClick={add}>+ Thêm chữ</button>
+      </div>
     </div>
   );
 }

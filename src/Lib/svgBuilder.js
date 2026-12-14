@@ -319,9 +319,12 @@ export function embedCode(url, width, height) {
   const w = Number(width);
   const h = Number(height);
   if (w > 0 && h > 0) {
-    // Giữ tỉ lệ bằng padding-bottom (hệ thống bài viết hay xóa aspect-ratio); cao ÷ rộng × 100
+    // Giữ tỉ lệ bằng padding-bottom (hệ thống bài viết hay xóa aspect-ratio); cao ÷ rộng × 100.
+    // Hai lớp div: lớp ngoài giới hạn bề rộng và căn giữa, lớp trong mới có padding-bottom. Padding % tính theo
+    // bề rộng khối cha, nên phải nằm trong lớp đã bị giới hạn; nếu không, khung bài viết rộng (outset) làm khung
+    // nhúng cao quá, biểu đồ bị đẩy xuống giữa và dư khoảng trắng phía trên.
     const pct = Math.round(h / w * 10000) / 100;
-    return `<figure style="margin:0 0 16px"><div style="position:relative;width:100%;max-width:${w}px;padding-bottom:${pct}%;overflow:hidden"><object type="image/svg+xml" data="${url}" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0"></object></div></figure>`;
+    return `<figure style="margin:0 auto 16px;max-width:${w}px"><div style="width:100%;max-width:${w}px;margin:0 auto"><div style="position:relative;width:100%;height:0;padding-bottom:${pct}%;overflow:hidden"><object type="image/svg+xml" data="${url}" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0"></object></div></div></figure>`;
   }
   return `<object type="image/svg+xml" data="${url}"></object>`;
 }
@@ -376,6 +379,8 @@ export function buildPayload(spec, settings, options, rows, colors = {}, logos =
       labelSize: settings.labelSize || 16,
       dataSize: settings.dataSize || 18,
       lineLabelColor: settings.lineLabelColor || null,
+      annotations: cleanAnnotations(settings.annotations),
+      editAnno: !!settings.editAnno,
     },
     options: rankMulti ? { ...options, orientation: spec.id === 'rankBar' || spec.id === 'divBar' ? 'horizontal' : options.orientation, showLegend: true, labelInside: false } : options,
     theme,
@@ -384,6 +389,23 @@ export function buildPayload(spec, settings, options, rows, colors = {}, logos =
   };
   payload.metrics = metricsFor(payload);
   return payload;
+}
+
+// Chữ chèn thêm (bước 5): chỉ giữ ô có chữ; x, y là tỉ lệ 0–1 theo bề rộng/chiều cao biểu đồ
+function cleanAnnotations(list) {
+  if (!Array.isArray(list)) return [];
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  return list
+    .filter((a) => a && String(a.text ?? '').trim())
+    .map((a) => ({
+      text: String(a.text).replace(/\r/g, ''),
+      x: Math.min(1, Math.max(0, num(a.x, 0.5))),
+      y: Math.min(1, Math.max(0, num(a.y, 0.3))),
+      size: Math.min(72, Math.max(8, Math.round(num(a.size, 18)))),
+      color: a.color || null,
+      bold: a.bold !== false,
+      id: a.id ?? null,
+    }));
 }
 
 // Bảng độ rộng ký tự thật của font (thường r / đậm b), chỉ gồm các ký tự có trong biểu đồ này để file SVG gọn
@@ -2173,7 +2195,7 @@ function runtime(DATA) {
   var introState = 0; // 0 chưa chạy, 1 đã chờ/đã chạy
   function playIntro() {
     var bars = root.querySelectorAll('[data-bar]');
-    if (DATA.isStatic) { introState = 1; return; }
+    if (DATA.isStatic || (S.editAnno && (S.annotations || []).length)) { introState = 1; return; }
     if (introState === 1 || !bars.length || !root.animate) { introState = 1; return; }
     introState = 1;
     var items = [];
@@ -2270,8 +2292,76 @@ function runtime(DATA) {
     else if (DATA.type === 'sankey') drawSankey(root, top);
     else drawLine(root, top);
     if (S.description) label(S.description, { x: PADL, y: H - 18 - BOTTOM_GAP, 'font-size': 12, fill: TXT || T.axis }, root);
+    drawAnnos(root);
     playIntro();
     if (zoomOn) label('Cuộn chuột để zoom, kéo để di chuyển, nhấp đúp để về mặc định', { x: W - PAD, y: H - 18 - BOTTOM_GAP, 'text-anchor': 'end', 'font-size': 11, fill: TXT || T.axis }, root);
+  }
+
+  // Chữ người dùng chèn thêm: tâm khối chữ đặt tại (x·W, y·H); nhiều dòng thì xuống dòng theo ký tự xuống dòng.
+  // Trên điện thoại cỡ chữ phóng theo cùng tỉ lệ với số liệu.
+  function drawAnnos(parent) {
+    var list = S.annotations || [];
+    if (!list.length) return;
+    var g = el('g', { 'data-annos': 1 }, parent);
+    list.forEach(function (a, i) {
+      var lines = String(a.text).split('\n');
+      var fs = Math.round((a.size || DS0) * DS / DS0);
+      var bold = a.bold !== false;
+      var lh = Math.round(fs * 1.25);
+      var maxW = 0;
+      lines.forEach(function (ln) { maxW = Math.max(maxW, tw(ln, fs, bold)); });
+      var x = a.x * W;
+      var lo = 4 + maxW / 2;
+      var hi = W - 4 - maxW / 2;
+      if (hi >= lo) x = Math.min(hi, Math.max(lo, x));
+      var y0 = a.y * H - (lines.length - 1) * lh / 2 + fs * 0.35;
+      var t = el('text', {
+        x: x, y: y0, 'text-anchor': 'middle', 'font-family': FONT, 'font-size': fs,
+        'font-weight': bold ? 700 : 400, fill: a.color || TXT || T.label, 'data-anno': i,
+      }, g);
+      lines.forEach(function (ln, k) {
+        var ts = el('tspan', { x: x, dy: k === 0 ? 0 : lh }, t);
+        ts.textContent = ln;
+      });
+      if (S.editAnno) {
+        t.style.cursor = 'move';
+        t.style.userSelect = 'none';
+      }
+    });
+  }
+
+  // Khung xem trước: kéo chữ chèn thêm để đổi chỗ, thả ra thì báo vị trí mới cho app
+  if (S.editAnno) {
+    var annoDrag = null;
+    svgRoot.addEventListener('mousedown', function (e) {
+      var t = e.target;
+      while (t && t !== svgRoot && (!t.getAttribute || t.getAttribute('data-anno') === null)) t = t.parentNode;
+      if (!t || t === svgRoot) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var i = Number(t.getAttribute('data-anno'));
+      var a = S.annotations[i];
+      var p = toSvgPoint(e);
+      annoDrag = { el: t, i: i, px: p.x, py: p.y, ax: a.x * W, ay: a.y * H, dx: 0, dy: 0 };
+    }, true);
+    svgRoot.addEventListener('mousemove', function (e) {
+      if (!annoDrag) return;
+      var p = toSvgPoint(e);
+      annoDrag.dx = p.x - annoDrag.px;
+      annoDrag.dy = p.y - annoDrag.py;
+      annoDrag.el.setAttribute('transform', 'translate(' + annoDrag.dx + ',' + annoDrag.dy + ')');
+    });
+    window.addEventListener('mouseup', function () {
+      if (!annoDrag) return;
+      var d = annoDrag;
+      annoDrag = null;
+      if (Math.abs(d.dx) < 1 && Math.abs(d.dy) < 1) return;
+      var nx = Math.min(1, Math.max(0, (d.ax + d.dx) / W));
+      var ny = Math.min(1, Math.max(0, (d.ay + d.dy) / H));
+      S.annotations[d.i].x = nx;
+      S.annotations[d.i].y = ny;
+      try { window.parent.postMessage({ type: 'nqs-anno-move', id: S.annotations[d.i].id, x: nx, y: ny }, '*'); } catch (err) {}
+    });
   }
 
   function toSvgPoint(e) {

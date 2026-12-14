@@ -271,3 +271,25 @@ describe('Dòng chảy (Sankey)', () => {
     expect(draw(c)).not.toContain('Lỗi vẽ biểu đồ');
   });
 });
+
+describe('Chữ chèn thêm', () => {
+  it('vẽ chữ người dùng chèn, nhiều dòng thì tách dòng; ô trống bị bỏ qua', () => {
+    const svg = draw('bar', {
+      settings: {
+        annotations: [
+          { id: 'a', text: 'Vượt', x: 0.9, y: 0.3, size: 20, color: '#E11D48', bold: true },
+          { id: 'b', text: 'Dòng 1\nDòng 2', x: 0.5, y: 0.5 },
+          { id: 'c', text: '   ', x: 0.1, y: 0.1 },
+        ],
+      },
+    });
+    const annos = [...parse(svg).querySelectorAll('[data-anno]')];
+    expect(annos.length).toBe(2);
+    expect(annos[0].textContent).toBe('Vượt');
+    expect(annos[0].getAttribute('fill')).toBe('#E11D48');
+    expect(annos[0].getAttribute('font-size')).toBe('20');
+    expect(annos[1].querySelectorAll('tspan').length).toBe(2);
+    // Bản xuất (không phải xem trước) không có con trỏ kéo
+    expect(annos[0].getAttribute('style') || '').not.toContain('move');
+  });
+});
